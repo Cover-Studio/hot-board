@@ -5,11 +5,13 @@ title HotBoard - local
 
 where py >nul 2>nul
 if %errorlevel%==0 (
+    py build_dict.py
     py server.py
     goto end
 )
 where python >nul 2>nul
 if %errorlevel%==0 (
+    python build_dict.py
     python server.py
     goto end
 )

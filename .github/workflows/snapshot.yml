@@ -1,0 +1,43 @@
+name: 刷新热榜快照
+
+on:
+  schedule:
+    # 每十分钟跑一次。GitHub 的定时任务在整点高峰会延迟几分钟，属正常。
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: snapshot
+  cancel-in-progress: false
+
+jobs:
+  snap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 编译词表
+        run: python build_dict.py
+
+      - name: 抓取八个平台
+        run: python server.py --snapshot snapshot.json
+
+      - name: 提交快照
+        run: |
+          git config user.name "hot-board-bot"
+          git config user.email "hot-board-bot@users.noreply.github.com"
+          git add snapshot.json dict.json
+          if git diff --cached --quiet; then
+            echo "数据没有变化，跳过提交"
+          else
+            git commit -m "chore: 刷新热榜快照 $(date -u +%Y-%m-%dT%H:%MZ)"
+            git push
+          fi

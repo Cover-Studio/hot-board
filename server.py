@@ -335,6 +335,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "*")
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -386,7 +388,60 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, "not found", "text/plain; charset=utf-8")
 
 
+def collect_all():
+    """抓全部源；失败或为空的源沿用旧快照里的数据，避免一次网络抖动把整页清空。"""
+    old = {}
+    sp = os.path.join(BASE, "snapshot.json")
+    if os.path.exists(sp):
+        try:
+            with open(sp, "r", encoding="utf-8") as f:
+                old = json.load(f)
+        except Exception:
+            old = {}
+    result = {}
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        futs = {k: ex.submit(get_source, k) for k in SOURCES}
+        for k, f in futs.items():
+            try:
+                d = f.result(timeout=30)
+                if not d.get("items"):
+                    raise ValueError("empty")
+                result[k] = d
+            except Exception as e:
+                prev = old.get(k)
+                if prev and prev.get("items"):
+                    prev = dict(prev)
+                    prev["_stale"] = True
+                    prev["_err"] = str(e)[:100]
+                    result[k] = prev
+                    print("  %-9s 抓取失败，沿用上次数据" % k)
+                else:
+                    result[k] = {"src": k, "name": SOURCES[k]["name"],
+                                 "error": str(e)[:120], "items": [], "ts": int(time.time())}
+                    print("  %-9s 抓取失败，无旧数据" % k)
+    return result
+
+
+def write_snapshot(path=None):
+    path = path or os.path.join(BASE, "snapshot.json")
+    data = collect_all()
+    total = sum(len(v.get("items", [])) for v in data.values())
+    ok = sum(1 for v in data.values() if v.get("items"))
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, path)
+    print("快照已写入 %s  |  %d/%d 个源可用  |  %d 条" % (os.path.basename(path), ok, len(SOURCES), total))
+    return data
+
+
 def main():
+    if "--snapshot" in sys.argv:
+        args = [a for a in sys.argv[1:] if not a.startswith("--")]
+        out = args[0] if args else None
+        write_snapshot(out)
+        return
+
     port = PORT
     while True:
         try:

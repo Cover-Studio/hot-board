@@ -122,6 +122,8 @@ ol.list{list-style:none;margin:0;padding:0}
 .skel{padding:14px}
 .skel i{display:block;height:12px;background:#EFEDE8;margin-bottom:11px;border-radius:2px}
 .skel i:nth-child(odd){width:78%}
+.auto{font-size:12px;color:#A8A49A;margin-left:10px;white-space:nowrap}
+@media (max-width:720px){.auto{display:none}}
 </style>
 </head>
 <body>
@@ -130,6 +132,7 @@ ol.list{list-style:none;margin:0;padding:0}
   <div class="top">
     <div class="brand">热榜<em>台</em></div>
     <div class="sub" id="stamp">正在读取…</div>
+    <div class="auto" id="auto"></div>
     <div class="spacer"></div>
     <button class="btn" id="btnRefresh">刷新</button>
     <button class="btn primary" id="btnCopyAll">复制今日选题</button>
@@ -148,6 +151,22 @@ ol.list{list-style:none;margin:0;padding:0}
 
 <script>
 const SRC_ORDER = ['weibo','baidu','zhihu','douyin','toutiao','thepaper','bilibili','douban'];
+const SRC_NAME = {weibo:'微博', baidu:'百度', zhihu:'知乎', douyin:'抖音',
+                  toutiao:'头条', thepaper:'澎湃', bilibili:'B站', douban:'豆瓣'};
+
+// 浏览器直连源：用访问者自己的网络去抓，打开页面就是新的。
+// 这些接口允许跨域，所以线上版不依赖服务器也能实时。
+const DIRECT_SRC = {
+  weibo:    'https://60s.viki.moe/v2/weibo',
+  baidu:    'https://60s.viki.moe/v2/baidu/hot',
+  zhihu:    'https://60s.viki.moe/v2/zhihu',
+  douyin:   'https://60s.viki.moe/v2/douyin',
+  toutiao:  'https://60s.viki.moe/v2/toutiao',
+  bilibili: 'https://60s.viki.moe/v2/bili',
+};
+const RELOAD_MS = 10 * 60 * 1000;   // 十分钟自动刷一次
+let DICT = null;
+let nextReload = 0;
 const state = {
   src: 'all',
   data: null,
@@ -198,30 +217,128 @@ function copyText(s){
   }
 }
 
-async function fetchAll(){
-  const r = await fetch('/api/hot?src=all', {cache:'no-store'});
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const j = await r.json();
-  if (!j || typeof j !== 'object' || !Object.keys(j).length) throw new Error('空数据');
-  return j;
+// 本地服务地址。页面在线上时也去试它，本机开着启动.bat 就是实时的
+const LOCAL_API = 'http://127.0.0.1:8765/api/hot?src=all';
+const LOCAL_TIMEOUT = 3000;
+
+function timeout(ms){
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  return {signal: c.signal, done: () => clearTimeout(t)};
 }
 
-async function fetchSnapshot(){
-  if (!state.snapshot){
-    const r = await fetch('snapshot.json', {cache:'no-store'});
-    if (!r.ok) throw new Error('没有找到快照文件');
-    state.snapshot = await r.json();
+async function fetchLocal(){
+  const tk = timeout(LOCAL_TIMEOUT);
+  try{
+    const r = await fetch(LOCAL_API, {cache:'no-store', signal: tk.signal});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (!j || typeof j !== 'object' || !Object.keys(j).length) throw new Error('空数据');
+    return j;
+  } finally { tk.done(); }
+}
+
+// 快照带时间戳参数，绕过 Pages 的 CDN 缓存，保证点刷新拿到的是新文件
+async function fetchSnapshot(bust){
+  const r = await fetch('snapshot.json' + (bust ? '?t=' + Date.now() : ''), {cache:'no-store'});
+  if (!r.ok) throw new Error('没有找到快照文件');
+  return await r.json();
+}
+
+// 词表编译产物，改词表后跑 build_dict.py 更新
+async function loadDict(){
+  if (DICT) return DICT;
+  try{
+    const r = await fetch('dict.json', {cache:'no-store'});
+    DICT = r.ok ? await r.json() : {topics:[], filter:[]};
+  }catch(e){ DICT = {topics:[], filter:[]}; }
+  return DICT;
+}
+
+// 与 server.py 的 score_of / blocked 保持一致：长词优先，命中累加，负数扣分
+function judge(title){
+  const d = DICT || {topics:[], filter:[]};
+  let s = 0; const hits = [];
+  for (const [w, wt] of d.topics){
+    if (title.includes(w)){ s += wt; hits.push(w); }
   }
-  return state.snapshot;
+  const blk = d.filter.some(w => title.includes(w));
+  return {score: s, hits, blocked: blk};
+}
+
+function fmtHot(n){
+  n = Number(n);
+  if (!n || isNaN(n)) return '';
+  if (n >= 1e8) return (n / 1e8).toFixed(1) + '亿';
+  if (n >= 1e4) return (n / 1e4).toFixed(1) + '万';
+  return String(n);
+}
+
+async function fetchDirectOne(k){
+  const tk = timeout(9000);
+  try{
+    const r = await fetch(DIRECT_SRC[k], {cache:'no-store', signal: tk.signal});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    let arr = j && j.data;
+    if (arr && !Array.isArray(arr) && Array.isArray(arr.data)) arr = arr.data;
+    if (!Array.isArray(arr)) throw new Error('结构不符');
+    const items = [];
+    arr.forEach((x, i) => {
+      const t = (x.title || x.name || '').trim();
+      if (!t) return;
+      const v = judge(t);
+      items.push({
+        rank: i + 1,
+        title: t,
+        hot: fmtHot(x.hot_value || x.hot || x.hotValue),
+        url: x.link || x.url || '',
+        score: v.score,
+        hits: v.hits,
+        blocked: v.blocked,
+      });
+    });
+    if (!items.length) throw new Error('空列表');
+    return {src: k, name: SRC_NAME[k] || k, ts: Math.floor(Date.now()/1000), items};
+  } finally { tk.done(); }
+}
+
+async function fetchDirect(){
+  await loadDict();
+  const keys = Object.keys(DIRECT_SRC);
+  const res = await Promise.allSettled(keys.map(k => fetchDirectOne(k)));
+  const out = {};
+  let ok = 0;
+  res.forEach((r, i) => {
+    if (r.status === 'fulfilled' && r.value.items.length){
+      out[keys[i]] = r.value;
+      ok++;
+    }
+  });
+  if (!ok) throw new Error('直连源全部失败');
+  return out;
+}
+
+// 直连只覆盖六个源，缺的（澎湃、豆瓣）从快照里补，不整页丢掉
+async function fillMissing(all){
+  const miss = SRC_ORDER.filter(k => !all[k] || !all[k].items || !all[k].items.length);
+  if (!miss.length) return;
+  try{
+    const snap = await fetchSnapshot(true);
+    for (const k of miss){
+      if (snap[k] && snap[k].items && snap[k].items.length) all[k] = snap[k];
+    }
+  }catch(e){}
 }
 
 function stampText(){
-  const pool = state.all || state.snapshot || {};
+  const pool = state.all || {};
   const ts = Object.values(pool).map(x => (x && x.ts) || 0).filter(Boolean).sort().pop();
-  if (state.mode === 'snapshot'){
-    return ts ? ('演示快照 · ' + new Date(ts * 1000).toLocaleString('zh-CN', {hour12: false})) : '演示快照';
-  }
-  return ts ? ('数据更新于 ' + fmtAgo(ts)) : '';
+  const ago = ts ? fmtAgo(ts) : '';
+  if (state.mode === 'live')   return ts ? ('本机服务 · ' + ago + '抓取') : '本机服务';
+  if (state.mode === 'direct') return ts ? ('你的网络直连 · ' + ago + '抓取') : '你的网络直连';
+  if (!ts) return '没有数据，点刷新重试';
+  return '快照 · ' + ago + '更新';
 }
 
 function applySource(){
@@ -241,18 +358,33 @@ async function load(){
   $('#stamp').textContent = '正在抓取…';
   main_skeleton();
   try{
+    let ok = false;
+    // 1) 本机开着启动.bat，用本机服务，八源齐、可翻页
     try{
-      state.all = await fetchAll();
+      state.all = await fetchLocal();
       state.mode = 'live';
-    }catch(e1){
-      state.all = await fetchSnapshot();
+      ok = true;
+    }catch(e1){}
+    // 2) 没有本机服务，就用访问者自己的网络直接抓
+    if (!ok){
+      try{
+        state.all = await fetchDirect();
+        state.mode = 'direct';
+        await fillMissing(state.all);
+        ok = true;
+      }catch(e2){}
+    }
+    // 3) 网络也不通，退回仓库里的快照
+    if (!ok){
+      state.all = await fetchSnapshot(true);
       state.mode = 'snapshot';
     }
     applySource();
+    nextReload = Date.now() + RELOAD_MS;
   }catch(e){
     $('#stamp').textContent = '读取失败';
     $('#main').innerHTML = '<div class="err-box">读取失败：' + esc(e.message) +
-      '<br>本地版请确认服务还在运行；在线演示版说明快照文件缺失。</div>';
+      '<br>点右上角刷新重试。要是断网了，先连上再刷。</div>';
   }finally{
     state.loading = false;
     $('#btnRefresh').disabled = false;
@@ -406,6 +538,18 @@ function renderTabs(){
 
 // 事件绑定
 $('#btnRefresh').onclick = load;
+
+// 十分钟自动刷一次，右上角显示倒计时
+nextReload = Date.now() + RELOAD_MS;
+setInterval(() => {
+  const left = Math.max(0, nextReload - Date.now());
+  const m = Math.floor(left / 60000);
+  const sec = Math.floor((left % 60000) / 1000);
+  const el = $('#auto');
+  if (el) el.textContent = state.loading ? '正在刷新…'
+    : (m + ':' + String(sec).padStart(2, '0') + ' 后自动刷新');
+  if (left <= 0 && !state.loading) load();
+}, 1000);
 $('#q').oninput = (e) => { state.q = e.target.value.trim(); render(); };
 $('#onlyW').onchange = (e) => {
   state.onlyW = e.target.checked;
