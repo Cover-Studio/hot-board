@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>热榜台</title>
+<style>
+:root{
+  --bg:#F5F4F1; --card:#FFFFFF; --ink:#1A1A18; --mute:#6D6A61;
+  --line:#E3E1DB; --red:#B33A2B; --amber:#B87A2B; --green:#2F6B4F;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font:15px/1.5 "PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;cursor:pointer}
+
+header{
+  position:sticky; top:0; z-index:20; background:var(--bg);
+  border-bottom:1px solid var(--line);
+  padding:14px 22px 0;
+}
+.top{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.brand{font-size:22px;font-weight:700;letter-spacing:1px}
+.brand em{font-style:normal;color:var(--red)}
+.sub{color:var(--mute);font-size:13px}
+.spacer{flex:1}
+.btn{
+  border:1px solid var(--line); background:var(--card); color:var(--ink);
+  padding:6px 14px; font-size:13px; border-radius:2px;
+}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn.primary:hover{background:#000}
+.btn:disabled{opacity:.45;cursor:default}
+
+.tabs{display:flex;gap:2px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{
+  border:none;background:transparent;color:var(--mute);
+  padding:8px 14px;font-size:14px;border-bottom:2px solid transparent;white-space:nowrap;
+}
+.tab:hover{color:var(--ink)}
+.tab.on{color:var(--ink);font-weight:600;border-bottom-color:var(--red)}
+.tab .n{color:var(--mute);font-size:12px;margin-left:4px;font-weight:400}
+
+.tools{display:flex;align-items:center;gap:14px;padding:10px 22px;flex-wrap:wrap;
+  position:sticky;top:0;z-index:15;background:var(--bg);border-bottom:1px solid var(--line)}
+.search{
+  flex:1;min-width:200px;max-width:420px;
+  border:1px solid var(--line);background:var(--card);
+  padding:7px 12px;font-size:14px;border-radius:2px;color:var(--ink);
+}
+.search:focus{outline:none;border-color:var(--ink)}
+.chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);cursor:pointer;user-select:none}
+.chk input{accent-color:var(--red);cursor:pointer}
+.chk.on{color:var(--ink);font-weight:600}
+
+main{padding:18px 22px 60px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px}
+@media (max-width:760px){ .grid{grid-template-columns:1fr} main,header,.tools{padding-left:14px;padding-right:14px} }
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:2px;overflow:hidden}
+.card-h{
+  display:flex;align-items:center;gap:8px;padding:11px 14px;
+  border-bottom:1px solid var(--line);background:#FBFAF8;
+}
+.card-h .name{font-weight:600;font-size:14px}
+.card-h .cnt{font-size:12px;color:var(--mute)}
+.card-h .dot{width:6px;height:6px;border-radius:50%;background:var(--green)}
+.card-h .dot.off{background:var(--mute)}
+.card-h .dot.err{background:var(--red)}
+
+ol.list{list-style:none;margin:0;padding:0}
+.row{display:flex;gap:10px;padding:9px 14px;border-bottom:1px solid #F0EEE9;align-items:flex-start}
+.row:last-child{border-bottom:none}
+.row:hover{background:#FBFAF8}
+.rank{
+  flex:0 0 22px;height:20px;line-height:20px;text-align:center;
+  font-size:12px;font-variant-numeric:tabular-nums;color:var(--mute);
+}
+.rank.top{background:var(--red);color:#fff;border-radius:2px;font-weight:600}
+.rank.top2{background:#D96A57;color:#fff;border-radius:2px;font-weight:600}
+.rank.top3{background:#E39B7E;color:#fff;border-radius:2px;font-weight:600}
+.body{flex:1;min-width:0}
+.title{display:block;font-size:14.5px;line-height:1.45;word-break:break-word}
+.title:hover{color:var(--red);text-decoration:underline;text-underline-offset:3px}
+.meta{display:flex;gap:8px;margin-top:3px;font-size:12px;color:var(--mute);flex-wrap:wrap;align-items:center}
+.hot{font-variant-numeric:tabular-nums}
+.tag{border:1px solid var(--line);padding:0 5px;border-radius:2px}
+.tag.hit{color:var(--green);border-color:#CBDCD2;background:#F2F7F4}
+.tag.strong{color:#fff;background:var(--red);border-color:var(--red)}
+.tag.warn{color:var(--amber);border-color:#E6D6BE;background:#FBF5EA}
+.copy{
+  flex:0 0 auto;border:1px solid transparent;background:transparent;color:var(--mute);
+  font-size:12px;padding:3px 7px;border-radius:2px;opacity:.32;
+}
+.row:hover .copy{opacity:1}
+.copy:hover{border-color:var(--line);color:var(--ink);background:#fff}
+.copy.done{color:var(--green);opacity:1}
+
+.hidden-note{
+  padding:8px 14px;font-size:12px;color:var(--mute);
+  background:#FBFAF8;border-top:1px dashed var(--line);
+}
+.hidden-note b{color:var(--amber);font-weight:600}
+.empty{padding:26px 14px;text-align:center;color:var(--mute);font-size:13px}
+.err-box{padding:14px;color:var(--red);font-size:13px;background:#FBF2F0}
+
+.bar{display:flex;align-items:center;gap:10px;margin-bottom:14px;font-size:13px;color:var(--mute);flex-wrap:wrap}
+.bar b{color:var(--ink)}
+.toast{
+  position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);
+  background:var(--ink);color:#fff;padding:9px 18px;font-size:13px;border-radius:2px;
+  opacity:0;transition:.22s;pointer-events:none;z-index:50;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.skel{padding:14px}
+.skel i{display:block;height:12px;background:#EFEDE8;margin-bottom:11px;border-radius:2px}
+.skel i:nth-child(odd){width:78%}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="top">
+    <div class="brand">热榜<em>台</em></div>
+    <div class="sub" id="stamp">正在读取…</div>
+    <div class="spacer"></div>
+    <button class="btn" id="btnRefresh">刷新</button>
+    <button class="btn primary" id="btnCopyAll">复制今日选题</button>
+  </div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+
+<div class="tools">
+  <input class="search" id="q" type="search" placeholder="搜索标题关键词，按 / 聚焦">
+  <label class="chk" id="lblOnly"><input type="checkbox" id="onlyW"> 只看能写的</label>
+  <label class="chk" id="lblBlock"><input type="checkbox" id="showBlocked"> 显示敏感条目</label>
+</div>
+
+<main id="main"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+const SRC_ORDER = ['weibo','baidu','zhihu','douyin','toutiao','thepaper','bilibili','douban'];
+const state = {
+  src: 'all',
+  data: null,
+  all: null,       // 全部源的一次抓取结果
+  snapshot: null,  // 静态快照（在线演示版用）
+  mode: 'live',    // live = 本地服务；snapshot = 静态快照
+  q: '',
+  onlyW: false,
+  showBlocked: false,
+  loading: false,
+};
+const $ = (s) => document.querySelector(s);
+
+// 支持用网址参数直达某种视图，方便收藏
+(function(){
+  const p = new URLSearchParams(location.search);
+  if (p.get('only') === '1') state.onlyW = true;
+  if (p.get('q')) state.q = p.get('q');
+})();
+
+function fmtAgo(ts){
+  const d = Math.floor(Date.now()/1000 - ts);
+  if (d < 60) return '刚刚';
+  if (d < 3600) return Math.floor(d/60) + ' 分钟前';
+  return Math.floor(d/3600) + ' 小时前';
+}
+function esc(s){
+  return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function toast(msg){
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window.__tt);
+  window.__tt = setTimeout(()=>t.classList.remove('show'), 1500);
+}
+function copyText(s){
+  const done = () => toast('已复制');
+  if (navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(s).then(done).catch(()=>fallback(s));
+  } else fallback(s);
+  function fallback(t){
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.style.position='fixed'; ta.style.left='-9999px';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); done(); }catch(e){ toast('复制失败'); }
+    document.body.removeChild(ta);
+  }
+}
+
+async function fetchAll(){
+  const r = await fetch('/api/hot?src=all', {cache:'no-store'});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  if (!j || typeof j !== 'object' || !Object.keys(j).length) throw new Error('空数据');
+  return j;
+}
+
+async function fetchSnapshot(){
+  if (!state.snapshot){
+    const r = await fetch('snapshot.json', {cache:'no-store'});
+    if (!r.ok) throw new Error('没有找到快照文件');
+    state.snapshot = await r.json();
+  }
+  return state.snapshot;
+}
+
+function stampText(){
+  const pool = state.all || state.snapshot || {};
+  const ts = Object.values(pool).map(x => (x && x.ts) || 0).filter(Boolean).sort().pop();
+  if (state.mode === 'snapshot'){
+    return ts ? ('演示快照 · ' + new Date(ts * 1000).toLocaleString('zh-CN', {hour12: false})) : '演示快照';
+  }
+  return ts ? ('数据更新于 ' + fmtAgo(ts)) : '';
+}
+
+function applySource(){
+  const all = state.all || {};
+  state.data = state.src === 'all'
+    ? all
+    : (all[state.src] || {name: state.src, items: [], error: '这个源这次没抓到数据'});
+  $('#stamp').textContent = stampText();
+  renderTabs();
+  render();
+}
+
+async function load(){
+  if (state.loading) return;
+  state.loading = true;
+  $('#btnRefresh').disabled = true;
+  $('#stamp').textContent = '正在抓取…';
+  main_skeleton();
+  try{
+    try{
+      state.all = await fetchAll();
+      state.mode = 'live';
+    }catch(e1){
+      state.all = await fetchSnapshot();
+      state.mode = 'snapshot';
+    }
+    applySource();
+  }catch(e){
+    $('#stamp').textContent = '读取失败';
+    $('#main').innerHTML = '<div class="err-box">读取失败：' + esc(e.message) +
+      '<br>本地版请确认服务还在运行；在线演示版说明快照文件缺失。</div>';
+  }finally{
+    state.loading = false;
+    $('#btnRefresh').disabled = false;
+  }
+}
+
+function main_skeleton(){
+  $('#main').innerHTML = '<div class="grid">' +
+    Array(3).fill('<div class="card"><div class="skel"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>').join('') +
+    '</div>';
+}
+
+function visibleItems(srcObjObj){
+  // 返回 {items, hidden, blockedItems}
+  const out = [];
+  let hidden = 0, blockedItems = [];
+  for (const it of (srcObjObj.items || [])){
+    if (state.q && !it.title.includes(state.q)) continue;
+    if (it.blocked){
+      if (!state.showBlocked){ hidden++; blockedItems.push(it); continue; }
+      blockedItems.push(it);
+    }
+    if (state.onlyW && (it.score || 0) < 3) continue;
+    out.push(it);
+  }
+  return {items: out, hidden, blockedItems};
+}
+
+function rowHTML(it, idx, showSrc){
+  const cls = idx === 0 ? 'top' : idx === 1 ? 'top2' : idx === 2 ? 'top3' : '';
+  const score = it.score || 0;
+  let badge = '';
+  if (score >= 6) badge = '<span class="tag strong">强推</span>';
+  else if (score >= 3) badge = '<span class="tag hit">能写</span>';
+  if (it.blocked) badge = '<span class="tag warn">敏感</span>' + badge;
+  const hits = (it.hits && it.hits.length) ? '<span class="tag hit">' + esc(it.hits.slice(0,3).join(' · ')) + '</span>' : '';
+  const srcTag = showSrc && it._src ? '<span class="tag">' + esc(it._src) + '</span>' : '';
+  const label = it.label ? '<span class="tag">' + esc(it.label) + '</span>' : '';
+  const hot = it.hot ? '<span class="hot">' + esc(it.hot) + '</span>' : '';
+  return '<li class="row">' +
+    '<span class="rank ' + cls + '">' + (idx + 1) + '</span>' +
+    '<div class="body">' +
+      '<a class="title" href="' + esc(it.url || '#') + '" target="_blank" rel="noreferrer">' + esc(it.title) + '</a>' +
+      '<div class="meta">' + hot + label + srcTag + badge + hits + '</div>' +
+    '</div>' +
+    '<button class="copy" data-t="' + esc(it.title) + '">复制</button>' +
+  '</li>';
+}
+
+function render(){
+  const data = state.data;
+  if (!data) return;
+  const main = $('#main');
+
+  // 选题模式：跨源合并，按得分排序
+  if (state.src === 'all' && state.onlyW){
+    const pool = [];
+    for (const k of SRC_ORDER){
+      const obj = data[k];
+      if (!obj || obj.error) continue;
+      (obj.items || []).forEach(it => {
+        if (it.blocked && !state.showBlocked) return;
+        if (state.q && !it.title.includes(state.q)) return;
+        if ((it.score || 0) < 3) return;
+        it._src = obj.name;
+        pool.push(it);
+      });
+    }
+    pool.sort((a, b) => (b.score || 0) - (a.score || 0));
+    const list = pool.length
+      ? '<ol class="list">' + pool.map((it, i) => rowHTML(it, i, true)).join('') + '</ol>'
+      : '<div class="empty">今天各平台还没有评分达标的民生题，换个关键词试试</div>';
+    main.innerHTML = '<div class="bar" style="max-width:1000px;margin:0 auto 14px">选题模式 · 共 <b>' + pool.length + '</b> 条能写的，按相关度排</div>' +
+      '<div class="card" style="max-width:1000px;margin:0 auto"><div class="card-h"><span class="dot"></span><span class="name">今日可写</span><span class="cnt">' + pool.length + ' 条</span></div>' + list + '</div>';
+    bindCopy();
+    return;
+  }
+
+  if (state.src === 'all'){
+    const cols = [];
+    for (const k of SRC_ORDER){
+      const obj = data[k];
+      if (!obj) continue;
+      const srcName = obj.name || k;
+      if (obj.error){
+        cols.push('<div class="card"><div class="card-h"><span class="dot err"></span><span class="name">' + esc(srcName) + '</span><span class="cnt">抓取失败</span></div><div class="err-box">' + esc(obj.error) + '</div></div>');
+        continue;
+      }
+      const {items, hidden} = visibleItems(obj);
+      items.forEach(it => it._src = srcName);
+      const list = items.length
+        ? '<ol class="list">' + items.map((it, i) => rowHTML(it, i, false)).join('') + '</ol>'
+        : '<div class="empty">没有符合条件的内容</div>';
+      const note = hidden > 0 ? '<div class="hidden-note">已隐藏 <b>' + hidden + '</b> 条敏感内容</div>' : '';
+      cols.push('<div class="card">' +
+        '<div class="card-h"><span class="dot"></span><span class="name">' + esc(srcName) + '</span>' +
+        '<span class="cnt">' + items.length + ' 条</span></div>' + list + note + '</div>');
+    }
+    if (!cols.length) cols.push('<div class="empty">暂无数据</div>');
+    main.innerHTML = '<div class="bar">共 <b>' + (state.onlyW ? '选题模式' : '全部') + '</b> · 点击标题跳原页，悬停可复制</div><div class="grid">' + cols.join('') + '</div>';
+    bindCopy();
+    return;
+  }
+
+  const obj = data;
+  if (obj.error){
+    main.innerHTML = '<div class="err-box">' + esc(obj.name) + ' 抓取失败：' + esc(obj.error) + '</div>';
+    return;
+  }
+  let all = (obj.items || []).map(it => { it._src = obj.name; return it; });
+  const {items, hidden} = visibleItems(obj);
+  if (state.onlyW) items.sort((a,b) => (b.score||0) - (a.score||0));
+  const list = items.length
+    ? '<ol class="list">' + items.map((it, i) => rowHTML(it, i, false)).join('') + '</ol>'
+    : '<div class="empty">没有符合条件的内容</div>';
+  const note = hidden > 0 ? '<div class="hidden-note">已隐藏 <b>' + hidden + '</b> 条敏感内容</div>' : '';
+  main.innerHTML = '<div class="bar">' + esc(obj.name) + ' · <b>' + items.length + '</b> 条' + (state.q ? ' · 搜索「' + esc(state.q) + '」' : '') + '</div>' +
+    '<div class="card" style="max-width:1000px;margin:0 auto"><div class="card-h"><span class="dot"></span><span class="name">' + esc(obj.name) + '</span><span class="cnt">' + items.length + ' 条</span></div>' + list + note + '</div>';
+  bindCopy();
+}
+
+function bindCopy(){
+  document.querySelectorAll('.copy').forEach(b => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      copyText(b.dataset.t);
+      b.classList.add('done');
+      b.textContent = '已复制';
+      setTimeout(()=>{ b.classList.remove('done'); b.textContent = '复制'; }, 1200);
+    };
+  });
+}
+
+function renderTabs(){
+  const tabs = [{k:'all', name:'全部'}].concat(SRC_ORDER.map(k => ({k, name: (state.data && state.data[k] && state.data[k].name) || k})));
+  $('#tabs').innerHTML = tabs.map(t => {
+    let n = '';
+    if (state.all && t.k !== 'all' && state.all[t.k] && state.all[t.k].items){
+      const c = state.all[t.k].items.filter(x => !x.blocked).length;
+      n = '<span class="n">' + c + '</span>';
+    }
+    return '<button class="tab ' + (state.src === t.k ? 'on' : '') + '" data-k="' + t.k + '">' + esc(t.name) + n + '</button>';
+  }).join('');
+  document.querySelectorAll('.tab').forEach(b => {
+    b.onclick = () => {
+      state.src = b.dataset.k;
+      applySource();
+    };
+  });
+}
+
+// 事件绑定
+$('#btnRefresh').onclick = load;
+$('#q').oninput = (e) => { state.q = e.target.value.trim(); render(); };
+$('#onlyW').onchange = (e) => {
+  state.onlyW = e.target.checked;
+  $('#lblOnly').classList.toggle('on', state.onlyW);
+  render();
+};
+$('#showBlocked').onchange = (e) => {
+  state.showBlocked = e.target.checked;
+  render();
+};
+$('#btnCopyAll').onclick = () => {
+  const data = state.data;
+  if (!data) return;
+  const pool = [];
+  const objs = state.src === 'all' ? SRC_ORDER.map(k => data[k]).filter(Boolean) : [data];
+  objs.forEach(o => (o.items || []).forEach(it => {
+    if (it.blocked) return;
+    if ((it.score || 0) >= 3) pool.push(it);
+  }));
+  pool.sort((a,b) => (b.score||0) - (a.score||0));
+  if (!pool.length){ toast('当前没有评分达标的选题'); return; }
+  const lines = pool.slice(0, 20).map((it, i) =>
+    (i+1) + '. ' + it.title + '（' + (it._src || '') + '｜得分 ' + it.score + (it.hits.length ? '｜' + it.hits.join('、') : '') + '）'
+  );
+  copyText(lines.join('\n'));
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && document.activeElement.tagName !== 'INPUT'){
+    e.preventDefault(); $('#q').focus();
+  }
+  if (e.key === 'Escape'){
+    $('#q').value = ''; state.q = ''; render(); $('#q').blur();
+  }
+});
+
+$('#onlyW').checked = state.onlyW;
+$('#lblOnly').classList.toggle('on', state.onlyW);
+if (state.q) $('#q').value = state.q;
+renderTabs();
+load();
+setInterval(() => {
+  if (!state.loading && document.visibilityState === 'visible') load();
+}, 5 * 60 * 1000);
+</script>
+</body>
+</html>
